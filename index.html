@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Estudio piloto de apuntado 3D</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="canvas-host"></div>
+  <div id="dev-banner" class="hidden">Modo desarrollo (escritorio). El estudio oficial se corre en Quest.</div>
+
+  <div id="hud" class="hidden">
+    <div id="hud-left">
+      <span id="hud-phase"></span>
+      <span id="hud-block"></span>
+      <span id="hud-trial"></span>
+    </div>
+    <div id="hud-right">
+      <span id="hud-status">Apunta con la punta del control y pulsa el gatillo</span>
+    </div>
+  </div>
+
+  <button id="btn-enter-vr" class="vr-btn hidden" type="button">Entrar a VR</button>
+  <p id="xr-hint" class="xr-hint hidden">Si el botón no aparece, abre esta página en el navegador del Quest por HTTPS o por http://127.0.0.1 con adb reverse.</p>
+
+  <section id="panel" class="panel">
+    <div id="view-setup">
+      <h1>Piloto de apuntado 3D en Quest</h1>
+      <p class="lede">Sesión de unos 25–30 minutos en un visor Meta Quest (WebXR). Participación voluntaria: puedes parar en cualquier momento, sobre todo si sientes náuseas.</p>
+      <label>Código de participante
+        <input id="participant-id" type="text" placeholder="P01" autocomplete="off" />
+      </label>
+      <label>Condición (asigna en orden alternado)
+        <select id="condition">
+          <option value="trail">Rastro (Trail)</option>
+          <option value="no-trail">Sin rastro (No-Trail)</option>
+        </select>
+      </label>
+      <label>Postura (la misma durante toda la sesión)
+        <select id="posture">
+          <option value="seated">Sentada o sentado (recomendado)</option>
+          <option value="standing">De pie</option>
+        </select>
+      </label>
+      <fieldset class="consent">
+        <legend>Consentimiento y seguridad</legend>
+        <p>Estudio piloto independiente, sin comité de ética institucional. Harás una tarea de apuntar a esferas en realidad virtual, con o sin un rastro visual del control. Mediremos precisión, tiempo y un cuestionario breve de carga de trabajo. Riesgo mínimo: cansancio de brazo o, en algunas personas, cinetosis (náuseas, mareo). Si eso ocurre, quítate el visor y avisa. Los datos se guardan solo con tu código anónimo.</p>
+        <label class="row">
+          <input id="consent" type="checkbox" />
+          Tengo 18 años o más, leí este texto y acepto participar.
+        </label>
+        <label class="row">
+          <input id="screen-ok" type="checkbox" />
+          Ahora mismo no tengo náuseas, migraña fuerte ni malestar que me impida usar un visor.
+        </label>
+      </fieldset>
+      <button id="btn-continue-setup" type="button">Continuar a las instrucciones</button>
+    </div>
+
+    <div id="view-instructions" class="hidden">
+      <h1>Instrucciones</h1>
+      <ol>
+        <li>Te sentarás (recomendado) o te quedarás de pie, con espacio libre delante. El visor debe estar cómodo; ajusta las correas antes de empezar.</li>
+        <li>Aparecerá una esfera <strong>amarilla</strong>: esa es tu diana. Mueve el <strong>control</strong> y coloca su punta dentro de la esfera.</li>
+        <li>Pulsa el <strong>gatillo</strong> para seleccionar. El ensayo avanza aunque falles.</li>
+        <li>Primero hay una práctica corta <em>sin rastro</em>. Luego bloques de práctica y, al final, una prueba de retención <em>sin rastro</em> para todos.</li>
+        <li>Entre bloques puedes pausar. Si sientes náuseas, quítate el visor de inmediato.</li>
+      </ol>
+      <p>Ve con precisión y a un ritmo cómodo. El botón <strong>Entrar a VR</strong> inicia la práctica en el visor.</p>
+      <button id="btn-start" type="button">Listo: mostrar Entrar a VR</button>
+    </div>
+
+    <div id="view-break" class="hidden">
+      <h1 id="break-title">Pausa</h1>
+      <p id="break-body"></p>
+      <button id="btn-resume" type="button">Continuar</button>
+    </div>
+
+    <div id="view-tlx" class="hidden">
+      <h1 id="tlx-title">Carga de trabajo (NASA-TLX)</h1>
+      <p>Quítate el visor un momento. Marca cómo se sintió la parte que acabas de hacer, de 0 (bajo) a 100 (alto). En Rendimiento, 0 es bueno y 100 es malo.</p>
+      <label class="row nausea-row">
+        ¿Náuseas o mareo ahora?
+        <select id="nausea-check">
+          <option value="none">Ninguno</option>
+          <option value="mild">Leve</option>
+          <option value="stop">Quiero parar</option>
+        </select>
+      </label>
+      <div id="tlx-scales"></div>
+      <button id="btn-tlx" type="button">Guardar y continuar</button>
+    </div>
+
+    <div id="view-done" class="hidden">
+      <h1>Gracias</h1>
+      <p>La sesión terminó. Envía los datos al laptop y, por si acaso, descárgalos también en el Quest. Nombres de archivo solo con el código del participante.</p>
+      <div class="row-gap">
+        <button id="btn-ingest" type="button">Enviar al laptop</button>
+        <button id="btn-csv" type="button">Descargar CSV</button>
+        <button id="btn-json" type="button">Descargar JSON</button>
+      </div>
+      <p id="ingest-status" class="muted"></p>
+      <p id="done-summary" class="muted"></p>
+    </div>
+  </section>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
