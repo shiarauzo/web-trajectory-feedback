@@ -1,4 +1,4 @@
-# WebXR trajectory feedback for 3D pointing
+# Web trajectory feedback for 3D pointing
 
 ISO-inspired multidirectional 3D pointing in a **Meta Quest** headset via Quest Browser (WebXR). Real-time motion trail vs no trail, practice → acquisition → NASA-TLX → no-trail retention → NASA-TLX. Official sessions are **HMD-only**. Desktop (`?dev=1`) is only for development.
 
