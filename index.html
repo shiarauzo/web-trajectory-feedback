@@ -35,7 +35,7 @@
   <section id="panel" class="panel">
     <div id="view-setup">
       <h1>3D pointing pilot on Quest</h1>
-      <p class="lede">A session of about 25 to 30 minutes on a Meta Quest headset (WebXR). Taking part is voluntary. You can stop at any time, especially if you feel nauseous.</p>
+      <p class="lede">A session of about 15 to 20 minutes on a Meta Quest headset (WebXR). Taking part is voluntary. You can stop at any time, especially if you feel nauseous.</p>
       <label>Participant code
         <input id="participant-id" type="text" placeholder="P01" autocomplete="off" />
       </label>
@@ -53,7 +53,7 @@
       </label>
       <fieldset class="consent">
         <legend>Consent and safety</legend>
-        <p>Independent pilot study, with no institutional ethics committee. You will point at spheres in virtual reality, with or without a visual trail from the controller. We will measure accuracy, time and a short workload questionnaire. Risk is low: arm fatigue or, for some people, motion sickness (nausea, dizziness). If that happens, take off the headset and say so. Data is stored only with your anonymous code.</p>
+        <p>Independent pilot study, with no institutional ethics committee. You will point at spheres in virtual reality, with or without a visual trail from the controller. We will measure accuracy, time and a short workload questionnaire. Risk is low: arm fatigue or, for some people, motion sickness (nausea, dizziness). If that happens, take off the headset and say so. Your data are stored anonymously (code only) on a secure cloud database.</p>
         <label class="row">
           <input id="consent" type="checkbox" />
           I am 18 or older, I read this text and I agree to take part.
@@ -72,7 +72,7 @@
         <li>You will sit (recommended) or stand, with clear space in front of you. The headset should feel comfortable. Adjust the straps before you start.</li>
         <li>A <strong>yellow</strong> sphere will appear. That is your target. Move the <strong>controller</strong> and place its tip inside the sphere.</li>
         <li>Press the <strong>trigger</strong> to select. The trial moves on even if you miss.</li>
-        <li>First there is a short practice with <em>no trail</em>. Then practice blocks and, at the end, a retention test with <em>no trail</em> for everyone.</li>
+        <li>First there is a short practice of nine trials with <em>no trail</em>. Then four blocks of nine trials. At the end there is a retention test of two blocks with <em>no trail</em> for everyone.</li>
         <li>You can pause between blocks. If you feel nauseous, take off the headset at once.</li>
       </ol>
       <p>Aim for accuracy at a comfortable pace. The <strong>Enter VR</strong> button starts practice in the headset.</p>
@@ -102,12 +102,14 @@
 
     <div id="view-done" class="hidden">
       <h1>Thank you</h1>
-      <p>The session is over. Send the data to the laptop and, just in case, download it on the Quest too. File names use only the participant code.</p>
+      <p>The session is over. Complete sessions are saved to the cloud database. You can also send a copy to the laptop or download CSV and JSON on the headset. File names use only the participant code.</p>
       <div class="row-gap">
+        <button id="btn-cloud" type="button">Save to cloud</button>
         <button id="btn-ingest" type="button">Send to laptop</button>
         <button id="btn-csv" type="button">Download CSV</button>
         <button id="btn-json" type="button">Download JSON</button>
       </div>
+      <p id="cloud-status" class="muted"></p>
       <p id="ingest-status" class="muted"></p>
       <p id="done-summary" class="muted"></p>
     </div>

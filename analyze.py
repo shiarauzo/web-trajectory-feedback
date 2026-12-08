@@ -67,14 +67,21 @@ def load_tables(paths):
                     "endpoint_error",
                     "path_length",
                     "path_efficiency",
+                    "max_deviation",
+                    "mean_deviation",
                 ):
-                    rec[key] = float(rec[key])
+                    if rec.get(key) not in (None, ""):
+                        rec[key] = float(rec[key])
                 rows.append(rec)
     return rows
 
 
 def participant_phase_means(rows, last_acq_blocks=2):
-    """One mean per participant x phase, for mixed/descriptive analysis."""
+    """One mean per participant x phase, for mixed/descriptive analysis.
+
+    Late acquisition is the last two blocks (9 trials each, one width per
+    block, so both widths). Retention is both 9-trial width blocks.
+    """
     grouped = defaultdict(list)
     acq_blocks = defaultdict(int)
     for r in rows:
@@ -98,23 +105,25 @@ def participant_phase_means(rows, last_acq_blocks=2):
 
     out = []
     for (pid, cond, phase), items in sorted(grouped.items()):
-        out.append(
-            {
-                "participant_id": pid,
-                "condition": cond,
-                "phase": phase,
-                "n_trials": len(items),
-                "endpoint_error": mean([x["endpoint_error"] for x in items]),
-                "movement_time_ms": mean([x["movement_time_ms"] for x in items]),
-                "path_efficiency": mean([x["path_efficiency"] for x in items]),
-                "hit_rate": mean([x["hit"] for x in items]),
-            }
-        )
+        row = {
+            "participant_id": pid,
+            "condition": cond,
+            "phase": phase,
+            "n_trials": len(items),
+            "endpoint_error": mean([x["endpoint_error"] for x in items]),
+            "movement_time_ms": mean([x["movement_time_ms"] for x in items]),
+            "path_efficiency": mean([x["path_efficiency"] for x in items]),
+            "hit_rate": mean([x["hit"] for x in items]),
+        }
+        if items and isinstance(items[0].get("max_deviation"), (int, float)):
+            row["max_deviation"] = mean([x["max_deviation"] for x in items])
+            row["mean_deviation"] = mean([x["mean_deviation"] for x in items])
+        out.append(row)
     return out
 
 
 def block_series(rows):
-    """Participant means per visible block index (acq 1..4, ret as 5+)."""
+    """Participant means per visible block index (acq 1..4 of 9 trials, ret as 5+)."""
     series = defaultdict(list)
     for r in rows:
         if r["phase"] == "practice":
@@ -200,7 +209,7 @@ def plot_error(block_rows, outfile):
     plt.figure(figsize=(7.2, 4.0))
     for cond, label, color in (
         ("trail", "Trail", "#d4a017"),
-        ("no-trail", "No-Trail", "#3b6fa0"),
+        ("no-trail", "No Trail", "#3b6fa0"),
     ):
         blocks = sorted({b for (c, b) in by if c == cond})
         xs, ys, err = [], [], []
@@ -212,7 +221,7 @@ def plot_error(block_rows, outfile):
         plt.errorbar(xs, ys, yerr=err, marker="o", label=label, color=color, capsize=3)
 
     plt.axvline(4.5, color="#888", linestyle="--", linewidth=1, label="Retention starts")
-    plt.xlabel("Block (1–4 acquisition, then retention)")
+    plt.xlabel("Block (1-4 acquisition of 9 trials, then retention)")
     plt.ylabel("Mean endpoint error (m)")
     plt.title("Descriptive pilot data (95% CI across participants)")
     plt.legend(frameon=False)
@@ -247,7 +256,10 @@ def main(argv):
     phase_rows = participant_phase_means(rows)
     block_rows = block_series(rows)
     summary = []
-    for metric in ("endpoint_error", "movement_time_ms", "path_efficiency", "hit_rate"):
+    metrics = ["endpoint_error", "movement_time_ms", "path_efficiency", "hit_rate"]
+    if phase_rows and "max_deviation" in phase_rows[0]:
+        metrics.extend(["max_deviation", "mean_deviation"])
+    for metric in metrics:
         summary.extend(summarize_cells(phase_rows, metric))
 
     write_csv("analysis-phase-means.csv", phase_rows)
