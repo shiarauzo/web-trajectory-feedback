@@ -90,10 +90,10 @@ npx --yes vercel .
 | Space | Set up the Guardian. Prefer **seated**, same posture for the whole session. |
 | Hygiene | Sanitize the facial interface and controllers between people. Use **lens-safe** wipes only on the lenses. |
 | Setup | Enter the participant code, condition, posture, consent, and the cybersickness checkbox. |
-| In VR | Tap **Entrar a VR**. The ring sits about 0.58 m in front, slightly below eye height. Controller tip = cursor. Trigger selects. |
+| In VR | Tap **Enter VR**. The ring sits about 0.58 m in front, slightly below eye height. Controller tip = cursor. Trigger selects. |
 | Between blocks | Stay in VR and press the trigger to continue. |
-| After acquisition | The headset session ends for NASA-TLX and a nausea check, then **Entrar a VR** again for retention. |
-| Save | **Enviar al laptop** should run. Also download CSV/JSON as a backup. Confirm a new file in `data/`. |
+| After acquisition | The headset session ends for NASA-TLX and a nausea check, then **Enter VR** again for retention. |
+| Save | **Send to laptop** should run. Also download CSV/JSON as a backup. Confirm a new file in `data/`. |
 
 Do not change `CONFIG` in `main.js` after the first official participant.
 

@@ -19,18 +19,18 @@ const CONFIG = {
 };
 
 const TLX_ITEMS = [
-  { id: "mental", label: "Demanda mental", left: "Baja", right: "Alta" },
-  { id: "physical", label: "Demanda física", left: "Baja", right: "Alta" },
-  { id: "temporal", label: "Demanda temporal", left: "Baja", right: "Alta" },
-  { id: "performance", label: "Rendimiento", left: "Bueno", right: "Malo" },
-  { id: "effort", label: "Esfuerzo", left: "Bajo", right: "Alto" },
-  { id: "frustration", label: "Frustración", left: "Baja", right: "Alta" },
+  { id: "mental", label: "Mental demand", left: "Low", right: "High" },
+  { id: "physical", label: "Physical demand", left: "Low", right: "High" },
+  { id: "temporal", label: "Temporal demand", left: "Low", right: "High" },
+  { id: "performance", label: "Performance", left: "Good", right: "Poor" },
+  { id: "effort", label: "Effort", left: "Low", right: "High" },
+  { id: "frustration", label: "Frustration", left: "Low", right: "High" },
 ];
 
 const PHASE_LABEL = {
-  practice: "Práctica",
-  acquisition: "Adquisición",
-  retention: "Retención",
+  practice: "Practice",
+  acquisition: "Acquisition",
+  retention: "Retention",
 };
 
 const state = {
@@ -470,8 +470,8 @@ function endTrial() {
       afterPhaseComplete();
     } else {
       offerVrContinue(
-        `Bloque ${finishedBlock} de ${state.blocksTotal} terminado`,
-        "Si estás bien, pulsa el gatillo para continuar. Si hay náuseas, quítate el visor.",
+        `Block ${finishedBlock} of ${state.blocksTotal} done`,
+        "If you feel fine, press the trigger to continue. If you feel nauseous, take off the headset.",
         () => {
           state.block += 1;
           state.seqPos = 0;
@@ -487,10 +487,10 @@ function endTrial() {
 function afterPhaseComplete() {
   if (state.phase === "practice") {
     offerVrContinue(
-      "Práctica terminada",
+      "Practice done",
       state.condition === "trail"
-        ? "Sigue el rastro del control. Gatillo para los bloques de práctica."
-        : "Ahora sin rastro. Gatillo para los bloques de práctica.",
+        ? "Follow the controller trail. Press the trigger for the practice blocks."
+        : "Now with no trail. Press the trigger for the practice blocks.",
       () => startPhase("acquisition")
     );
     return;
@@ -499,8 +499,8 @@ function afterPhaseComplete() {
     if (state.phase === "acquisition") {
       openTlx("acquisition", () => {
         showBreak(
-          "Prueba de retención",
-          "Vuelve a entrar a VR. Ahora todos hacen la tarea sin rastro. Intenta ser precisa o preciso como antes.",
+          "Retention test",
+          "Enter VR again. Everyone now does the task with no trail. Try to be as accurate as before.",
           () => prepareXrPhase("retention")
         );
       });
@@ -515,7 +515,7 @@ function offerVrContinue(title, body, onContinue) {
   state.waitingForTrigger = true;
   state.afterBreak = onContinue;
   pausePlate.mesh.visible = true;
-  drawPlate(pausePlate, [title, body, "Gatillo para continuar"], { font: "bold 30px sans-serif" });
+  drawPlate(pausePlate, [title, body, "Press the trigger to continue"], { font: "bold 30px sans-serif" });
   updateHud();
 }
 
@@ -560,18 +560,18 @@ function hideHud() {
 }
 
 function updateHud() {
-  const trail = state.trailEnabled ? "Rastro ON" : "Rastro OFF";
+  const trail = state.trailEnabled ? "Trail ON" : "Trail OFF";
   const block = state.sequence.length
-    ? `Bloque ${state.block}/${state.blocksTotal}`
+    ? `Block ${state.block}/${state.blocksTotal}`
     : "";
   const trial = state.sequence.length
-    ? `Ensayo ${Math.min(state.seqPos + 1, state.sequence.length)}/${state.sequence.length}`
+    ? `Trial ${Math.min(state.seqPos + 1, state.sequence.length)}/${state.sequence.length}`
     : "";
   const phase = PHASE_LABEL[state.phase] || "";
   $("hud-phase").textContent = phase;
   $("hud-block").textContent = block;
   $("hud-trial").textContent = trial;
-  $("hud-status").textContent = `${trail} — punta del control + gatillo`;
+  $("hud-status").textContent = `${trail}. Controller tip + trigger`;
   if (hudPlate) {
     drawPlate(hudPlate, [phase, `${block}   ${trial}`, trail]);
   }
@@ -601,8 +601,8 @@ function openTlx(which, then) {
   hideHud();
   $("tlx-title").textContent =
     which === "acquisition"
-      ? "Carga de trabajo — bloques de práctica"
-      : "Carga de trabajo — prueba de retención";
+      ? "Workload: practice blocks"
+      : "Workload: retention test";
   $("nausea-check").value = "none";
   const host = $("tlx-scales");
   host.innerHTML = "";
@@ -688,7 +688,7 @@ function fileStem() {
 async function ingestToLaptop() {
   const status = $("ingest-status");
   status.className = "muted";
-  status.textContent = "Enviando al laptop…";
+  status.textContent = "Sending to the laptop…";
   try {
     const res = await fetch("/ingest", {
       method: "POST",
@@ -698,11 +698,11 @@ async function ingestToLaptop() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const info = await res.json();
     status.className = "ok";
-    status.textContent = `Guardado en el laptop: ${info.saved || "ok"}`;
+    status.textContent = `Saved on the laptop: ${info.saved || "ok"}`;
     return true;
   } catch (err) {
     status.className = "err";
-    status.textContent = `No se pudo enviar (${err.message}). Usa Descargar CSV/JSON y copia los archivos del Quest.`;
+    status.textContent = `Could not send (${err.message}). Use Download CSV/JSON and copy the files from the Quest.`;
     return false;
   }
 }
@@ -711,7 +711,7 @@ function showDone() {
   hideHud();
   const n = state.trials.length;
   const hits = state.trials.filter((t) => t.hit).length;
-  $("done-summary").textContent = `${n} ensayos, ${hits} aciertos. Condición: ${state.condition}. Postura: ${state.posture}.`;
+  $("done-summary").textContent = `${n} trials, ${hits} hits. Condition: ${state.condition}. Posture: ${state.posture}.`;
   $("btn-csv").onclick = () => download(`${fileStem()}.csv`, toCsv(), "text/csv");
   $("btn-json").onclick = () =>
     download(`${fileStem()}.json`, JSON.stringify(payload(), null, 2), "application/json");
@@ -725,7 +725,7 @@ function xrSupported() {
 }
 
 async function startXrSession() {
-  if (!navigator.xr) throw new Error("WebXR no está disponible en este navegador");
+  if (!navigator.xr) throw new Error("WebXR is not available in this browser");
   const session = await navigator.xr.requestSession("immersive-vr", {
     optionalFeatures: ["local-floor", "bounded-floor"],
   });
@@ -762,7 +762,7 @@ function wireUi() {
   $("btn-continue-setup").addEventListener("click", () => {
     const id = $("participant-id").value.trim() || "P01";
     if (!$("consent").checked || !$("screen-ok").checked) {
-      alert("Para continuar, confirma el consentimiento y que te sientes bien para usar el visor.");
+      alert("To continue, confirm consent and that you feel well enough to use the headset.");
       return;
     }
     state.participantId = id;
@@ -784,7 +784,7 @@ function wireUi() {
       hidePanel();
       await startXrSession();
     } catch (err) {
-      alert(`No se pudo entrar a VR: ${err.message}. En Quest, abre esta página por http://127.0.0.1 (adb reverse) o por HTTPS.`);
+      alert(`Could not enter VR: ${err.message}. On Quest, open this page at http://127.0.0.1 (adb reverse) or over HTTPS.`);
       updateEnterVrButton();
     }
   });
@@ -802,7 +802,7 @@ function boot() {
   showPanel("view-setup");
   if (navigator.xr && navigator.xr.isSessionSupported) {
     navigator.xr.isSessionSupported("immersive-vr").then((ok) => {
-      if (!ok) $("xr-hint").textContent = "Este navegador no ofrece immersive-vr. Usa el navegador del Quest.";
+      if (!ok) $("xr-hint").textContent = "This browser does not offer immersive-vr. Use Quest Browser.";
     });
   }
 }
