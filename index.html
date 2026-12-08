@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Estudio piloto de apuntado 3D</title>
+  <title>3D pointing pilot study</title>
   <link rel="stylesheet" href="styles.css" />
   <script type="importmap">
   {
@@ -16,7 +16,7 @@
 </head>
 <body>
   <div id="canvas-host"></div>
-  <div id="dev-banner" class="hidden">Modo desarrollo (escritorio). El estudio oficial se corre en Quest.</div>
+  <div id="dev-banner" class="hidden">Development mode (desktop). The official study runs on Quest.</div>
 
   <div id="hud" class="hidden">
     <div id="hud-left">
@@ -25,88 +25,88 @@
       <span id="hud-trial"></span>
     </div>
     <div id="hud-right">
-      <span id="hud-status">Apunta con la punta del control y pulsa el gatillo</span>
+      <span id="hud-status">Point with the controller tip and press the trigger</span>
     </div>
   </div>
 
-  <button id="btn-enter-vr" class="vr-btn hidden" type="button">Entrar a VR</button>
-  <p id="xr-hint" class="xr-hint hidden">Si el botón no aparece, abre esta página en el navegador del Quest por HTTPS o por http://127.0.0.1 con adb reverse.</p>
+  <button id="btn-enter-vr" class="vr-btn hidden" type="button">Enter VR</button>
+  <p id="xr-hint" class="xr-hint hidden">If the button does not appear, open this page in Quest Browser over HTTPS or at http://127.0.0.1 with adb reverse.</p>
 
   <section id="panel" class="panel">
     <div id="view-setup">
-      <h1>Piloto de apuntado 3D en Quest</h1>
-      <p class="lede">Sesión de unos 25–30 minutos en un visor Meta Quest (WebXR). Participación voluntaria: puedes parar en cualquier momento, sobre todo si sientes náuseas.</p>
-      <label>Código de participante
+      <h1>3D pointing pilot on Quest</h1>
+      <p class="lede">A session of about 25 to 30 minutes on a Meta Quest headset (WebXR). Taking part is voluntary. You can stop at any time, especially if you feel nauseous.</p>
+      <label>Participant code
         <input id="participant-id" type="text" placeholder="P01" autocomplete="off" />
       </label>
-      <label>Condición (asigna en orden alternado)
+      <label>Condition (assign in alternating order)
         <select id="condition">
-          <option value="trail">Rastro (Trail)</option>
-          <option value="no-trail">Sin rastro (No-Trail)</option>
+          <option value="trail">Trail</option>
+          <option value="no-trail">No Trail</option>
         </select>
       </label>
-      <label>Postura (la misma durante toda la sesión)
+      <label>Posture (the same for the whole session)
         <select id="posture">
-          <option value="seated">Sentada o sentado (recomendado)</option>
-          <option value="standing">De pie</option>
+          <option value="seated">Seated (recommended)</option>
+          <option value="standing">Standing</option>
         </select>
       </label>
       <fieldset class="consent">
-        <legend>Consentimiento y seguridad</legend>
-        <p>Estudio piloto independiente, sin comité de ética institucional. Harás una tarea de apuntar a esferas en realidad virtual, con o sin un rastro visual del control. Mediremos precisión, tiempo y un cuestionario breve de carga de trabajo. Riesgo mínimo: cansancio de brazo o, en algunas personas, cinetosis (náuseas, mareo). Si eso ocurre, quítate el visor y avisa. Los datos se guardan solo con tu código anónimo.</p>
+        <legend>Consent and safety</legend>
+        <p>Independent pilot study, with no institutional ethics committee. You will point at spheres in virtual reality, with or without a visual trail from the controller. We will measure accuracy, time and a short workload questionnaire. Risk is low: arm fatigue or, for some people, motion sickness (nausea, dizziness). If that happens, take off the headset and say so. Data is stored only with your anonymous code.</p>
         <label class="row">
           <input id="consent" type="checkbox" />
-          Tengo 18 años o más, leí este texto y acepto participar.
+          I am 18 or older, I read this text and I agree to take part.
         </label>
         <label class="row">
           <input id="screen-ok" type="checkbox" />
-          Ahora mismo no tengo náuseas, migraña fuerte ni malestar que me impida usar un visor.
+          Right now I do not have nausea, a strong migraine or other discomfort that would keep me from using a headset.
         </label>
       </fieldset>
-      <button id="btn-continue-setup" type="button">Continuar a las instrucciones</button>
+      <button id="btn-continue-setup" type="button">Continue to the instructions</button>
     </div>
 
     <div id="view-instructions" class="hidden">
-      <h1>Instrucciones</h1>
+      <h1>Instructions</h1>
       <ol>
-        <li>Te sentarás (recomendado) o te quedarás de pie, con espacio libre delante. El visor debe estar cómodo; ajusta las correas antes de empezar.</li>
-        <li>Aparecerá una esfera <strong>amarilla</strong>: esa es tu diana. Mueve el <strong>control</strong> y coloca su punta dentro de la esfera.</li>
-        <li>Pulsa el <strong>gatillo</strong> para seleccionar. El ensayo avanza aunque falles.</li>
-        <li>Primero hay una práctica corta <em>sin rastro</em>. Luego bloques de práctica y, al final, una prueba de retención <em>sin rastro</em> para todos.</li>
-        <li>Entre bloques puedes pausar. Si sientes náuseas, quítate el visor de inmediato.</li>
+        <li>You will sit (recommended) or stand, with clear space in front of you. The headset should feel comfortable. Adjust the straps before you start.</li>
+        <li>A <strong>yellow</strong> sphere will appear. That is your target. Move the <strong>controller</strong> and place its tip inside the sphere.</li>
+        <li>Press the <strong>trigger</strong> to select. The trial moves on even if you miss.</li>
+        <li>First there is a short practice with <em>no trail</em>. Then practice blocks and, at the end, a retention test with <em>no trail</em> for everyone.</li>
+        <li>You can pause between blocks. If you feel nauseous, take off the headset at once.</li>
       </ol>
-      <p>Ve con precisión y a un ritmo cómodo. El botón <strong>Entrar a VR</strong> inicia la práctica en el visor.</p>
-      <button id="btn-start" type="button">Listo: mostrar Entrar a VR</button>
+      <p>Aim for accuracy at a comfortable pace. The <strong>Enter VR</strong> button starts practice in the headset.</p>
+      <button id="btn-start" type="button">Ready: show Enter VR</button>
     </div>
 
     <div id="view-break" class="hidden">
-      <h1 id="break-title">Pausa</h1>
+      <h1 id="break-title">Break</h1>
       <p id="break-body"></p>
-      <button id="btn-resume" type="button">Continuar</button>
+      <button id="btn-resume" type="button">Continue</button>
     </div>
 
     <div id="view-tlx" class="hidden">
-      <h1 id="tlx-title">Carga de trabajo (NASA-TLX)</h1>
-      <p>Quítate el visor un momento. Marca cómo se sintió la parte que acabas de hacer, de 0 (bajo) a 100 (alto). En Rendimiento, 0 es bueno y 100 es malo.</p>
+      <h1 id="tlx-title">Workload (NASA-TLX)</h1>
+      <p>Take off the headset for a moment. Mark how the part you just finished felt, from 0 (low) to 100 (high). For Performance, 0 is good and 100 is poor.</p>
       <label class="row nausea-row">
-        ¿Náuseas o mareo ahora?
+        Nausea or dizziness now?
         <select id="nausea-check">
-          <option value="none">Ninguno</option>
-          <option value="mild">Leve</option>
-          <option value="stop">Quiero parar</option>
+          <option value="none">None</option>
+          <option value="mild">Mild</option>
+          <option value="stop">I want to stop</option>
         </select>
       </label>
       <div id="tlx-scales"></div>
-      <button id="btn-tlx" type="button">Guardar y continuar</button>
+      <button id="btn-tlx" type="button">Save and continue</button>
     </div>
 
     <div id="view-done" class="hidden">
-      <h1>Gracias</h1>
-      <p>La sesión terminó. Envía los datos al laptop y, por si acaso, descárgalos también en el Quest. Nombres de archivo solo con el código del participante.</p>
+      <h1>Thank you</h1>
+      <p>The session is over. Send the data to the laptop and, just in case, download it on the Quest too. File names use only the participant code.</p>
       <div class="row-gap">
-        <button id="btn-ingest" type="button">Enviar al laptop</button>
-        <button id="btn-csv" type="button">Descargar CSV</button>
-        <button id="btn-json" type="button">Descargar JSON</button>
+        <button id="btn-ingest" type="button">Send to laptop</button>
+        <button id="btn-csv" type="button">Download CSV</button>
+        <button id="btn-json" type="button">Download JSON</button>
       </div>
       <p id="ingest-status" class="muted"></p>
       <p id="done-summary" class="muted"></p>
