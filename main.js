@@ -1,17 +1,34 @@
 import * as THREE from "three";
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 
 const DEV_MODE = new URLSearchParams(window.location.search).has("dev");
+const APP_VERSION = "1.2.0";
 
 const CONFIG = {
   nTargets: 9,
   amplitude: 0.3,
   depthOffset: 0.08,
   widths: [0.05, 0.08],
-  practiceTrials: 9,
+  practiceBlocks: 1,
   acquisitionBlocks: 4,
   retentionBlocks: 2,
-  trailMaxPoints: 400,
-  trailSampleM: 0.003,
+  trailMaxPoints: 96,
+  trailSampleM: 0.004,
+  trailSmoothDiv: 2,
+  trailRadial: 5,
+  trailWidthMax: 0.009,
+  trailWidthMin: 0.0012,
+  trailAlphaMax: 0.9,
+  trailAlphaMin: 0.06,
+  // Deviation color vs target radius R = width/2:
+  //   d < 1R  green
+  //   1R–2R   green to yellow
+  //   2R–3R   yellow to red
+  //   d >= 3R red
+  trailGreenRadius: 1,
+  trailYellowRadius: 2,
+  trailRedRadius: 3,
   cursorRadius: 0.012,
   viewDistance: 0.58,
   viewDrop: -0.12,
@@ -33,6 +50,15 @@ const PHASE_LABEL = {
   retention: "Retention",
 };
 
+const GROUP_LABEL = {
+  trail: "Trail",
+  "no-trail": "No Trail",
+};
+
+const COL_GREEN = new THREE.Color(0x3dcc73);
+const COL_YELLOW = new THREE.Color(0xf0c14a);
+const COL_RED = new THREE.Color(0xe05a5a);
+
 const state = {
   participantId: "P01",
   condition: "trail",
@@ -52,19 +78,29 @@ const state = {
   startTime: 0,
   pathLength: 0,
   lastCursor: new THREE.Vector3(),
+  idealA: new THREE.Vector3(),
+  idealB: new THREE.Vector3(),
+  targetRadius: 0.04,
+  maxDeviation: 0,
+  devSum: 0,
+  devCount: 0,
   trials: [],
   tlx: { acquisition: null, retention: null },
   nausea: { acquisition: "none", retention: "none" },
   afterBreak: null,
   pendingPhase: null,
+  startedAt: null,
+  sessionComplete: false,
 };
 
 let camera, scene, renderer, taskRoot, cursor, tipHelper, rayLine;
-let trailLine, trailPositions, trailCount = 0;
+let trailMesh, trailGeom, trailCount = 0;
+let trailRaw, trailPosArr, trailColorArr, trailAlphaArr;
 let hudPlate, pausePlate;
 let targets = [];
 let controllers = [];
 let activeController = null;
+let supabaseClient = null;
 const mouseNdc = new THREE.Vector2();
 const raycaster = new THREE.Raycaster();
 const depthPlane = new THREE.Plane();
@@ -72,6 +108,20 @@ const hitPoint = new THREE.Vector3();
 const tmpPos = new THREE.Vector3();
 const tmpQuat = new THREE.Quaternion();
 const tmpFwd = new THREE.Vector3();
+const worldUp = new THREE.Vector3(0, 1, 0);
+const tmpLine = new THREE.Vector3();
+const tmpTo = new THREE.Vector3();
+const tmpClosest = new THREE.Vector3();
+const tmpColor = new THREE.Color();
+const tmpTangent = new THREE.Vector3();
+const tmpNormal = new THREE.Vector3();
+const tmpBinormal = new THREE.Vector3();
+const cr0 = new THREE.Vector3();
+const cr1 = new THREE.Vector3();
+const cr2 = new THREE.Vector3();
+const cr3 = new THREE.Vector3();
+const trailSmoothMax = (CONFIG.trailMaxPoints - 1) * CONFIG.trailSmoothDiv + 1;
+const trailSmoothPts = Array.from({ length: trailSmoothMax }, () => new THREE.Vector3());
 
 const $ = (id) => document.getElementById(id);
 
@@ -90,16 +140,34 @@ function isoSequence(n) {
   return order;
 }
 
-function makeBlockSequence(includeBothWidths) {
-  const order = isoSequence(CONFIG.nTargets);
-  const widths = includeBothWidths ? CONFIG.widths : [CONFIG.widths[1]];
-  const seq = [];
-  widths.forEach((width, wi) => {
-    order.forEach((targetIndex) => {
-      seq.push({ targetIndex, width, widthIndex: wi });
-    });
-  });
-  return seq;
+function startingWidthIndex() {
+  const match = String(state.participantId).match(/(\d+)/);
+  const n = match ? Number(match[1]) : 1;
+  return n % 2 === 1 ? 0 : 1;
+}
+
+function widthIndexForBlock(phase, block) {
+  if (phase === "practice") return 1;
+  return (startingWidthIndex() + (block - 1)) % CONFIG.widths.length;
+}
+
+function makeLapSequence(widthIndex) {
+  const width = CONFIG.widths[widthIndex];
+  return isoSequence(CONFIG.nTargets).map((targetIndex) => ({
+    targetIndex,
+    width,
+    widthIndex,
+  }));
+}
+
+function expectedTrialCount() {
+  return CONFIG.nTargets * (CONFIG.practiceBlocks + CONFIG.acquisitionBlocks + CONFIG.retentionBlocks);
+}
+
+function blocksForPhase(phase) {
+  if (phase === "practice") return CONFIG.practiceBlocks;
+  if (phase === "acquisition") return CONFIG.acquisitionBlocks;
+  return CONFIG.retentionBlocks;
 }
 
 function targetPosition(index) {
@@ -135,6 +203,178 @@ function drawPlate(plate, lines, options = {}) {
   const startY = canvas.height / 2 - ((lines.length - 1) * 46) / 2;
   lines.forEach((line, i) => ctx.fillText(line, canvas.width / 2, startY + i * 46));
   tex.needsUpdate = true;
+}
+
+function colorForDeviation(d, radius, out) {
+  const r = Math.max(radius, 1e-6);
+  if (d <= CONFIG.trailGreenRadius * r) {
+    out.copy(COL_GREEN);
+    return out;
+  }
+  if (d >= CONFIG.trailRedRadius * r) {
+    out.copy(COL_RED);
+    return out;
+  }
+  if (d <= CONFIG.trailYellowRadius * r) {
+    const t = (d - CONFIG.trailGreenRadius * r) / r;
+    out.copy(COL_GREEN).lerp(COL_YELLOW, THREE.MathUtils.clamp(t, 0, 1));
+    return out;
+  }
+  const t = (d - CONFIG.trailYellowRadius * r) / r;
+  out.copy(COL_YELLOW).lerp(COL_RED, THREE.MathUtils.clamp(t, 0, 1));
+  return out;
+}
+
+function perpDistance(point, a, b) {
+  tmpLine.subVectors(b, a);
+  const lenSq = tmpLine.lengthSq();
+  if (lenSq < 1e-12) return point.distanceTo(a);
+  const t = tmpTo.subVectors(point, a).dot(tmpLine) / lenSq;
+  tmpClosest.copy(a).addScaledVector(tmpLine, t);
+  return point.distanceTo(tmpClosest);
+}
+
+function rawPoint(i, out) {
+  const j = Math.max(0, Math.min(trailCount - 1, i)) * 3;
+  out.set(trailRaw[j], trailRaw[j + 1], trailRaw[j + 2]);
+}
+
+function catmullRomVec(p0, p1, p2, p3, t, out) {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  out.x = 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+  out.y = 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+  out.z = 0.5 * ((2 * p1.z) + (-p0.z + p2.z) * t + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3);
+  return out;
+}
+
+function makeTrailMaterial() {
+  const mat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  mat.customProgramCacheKey = () => "trail-alpha";
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float alpha;\nvarying float vTrailAlpha;")
+      .replace("#include <color_vertex>", "#include <color_vertex>\nvTrailAlpha = alpha;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vTrailAlpha;")
+      .replace("vec4 diffuseColor = vec4( diffuse, opacity );", "vec4 diffuseColor = vec4( diffuse, opacity * vTrailAlpha );");
+  };
+  return mat;
+}
+
+function initTrailMesh() {
+  const radial = CONFIG.trailRadial;
+  const maxVerts = trailSmoothMax * radial;
+  trailRaw = new Float32Array(CONFIG.trailMaxPoints * 3);
+  trailPosArr = new Float32Array(maxVerts * 3);
+  trailColorArr = new Float32Array(maxVerts * 3);
+  trailAlphaArr = new Float32Array(maxVerts);
+
+  const indices = [];
+  for (let i = 0; i < trailSmoothMax - 1; i += 1) {
+    for (let k = 0; k < radial; k += 1) {
+      const a = i * radial + k;
+      const b = i * radial + ((k + 1) % radial);
+      const c = (i + 1) * radial + k;
+      const d = (i + 1) * radial + ((k + 1) % radial);
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  trailGeom = new THREE.BufferGeometry();
+  trailGeom.setAttribute("position", new THREE.BufferAttribute(trailPosArr, 3));
+  trailGeom.setAttribute("color", new THREE.BufferAttribute(trailColorArr, 3));
+  trailGeom.setAttribute("alpha", new THREE.BufferAttribute(trailAlphaArr, 1));
+  trailGeom.setIndex(indices);
+  trailGeom.setDrawRange(0, 0);
+  trailGeom.computeBoundingSphere();
+
+  trailMesh = new THREE.Mesh(trailGeom, makeTrailMaterial());
+  trailMesh.frustumCulled = false;
+  trailMesh.visible = false;
+  trailMesh.renderOrder = 2;
+  scene.add(trailMesh);
+}
+
+function rebuildTrailMesh() {
+  if (!trailMesh) return;
+  if (!state.trailEnabled || trailCount < 2) {
+    trailMesh.visible = false;
+    trailGeom.setDrawRange(0, 0);
+    return;
+  }
+
+  const div = CONFIG.trailSmoothDiv;
+  let n = 0;
+  for (let i = 0; i < trailCount - 1; i += 1) {
+    rawPoint(i - 1, cr0);
+    rawPoint(i, cr1);
+    rawPoint(i + 1, cr2);
+    rawPoint(i + 2, cr3);
+    const lastSeg = i === trailCount - 2;
+    const kMax = lastSeg ? div : div;
+    for (let k = 0; k < kMax; k += 1) {
+      catmullRomVec(cr0, cr1, cr2, cr3, k / div, trailSmoothPts[n]);
+      n += 1;
+    }
+  }
+  rawPoint(trailCount - 1, trailSmoothPts[n]);
+  n += 1;
+
+  const radial = CONFIG.trailRadial;
+  tmpTangent.subVectors(trailSmoothPts[Math.min(1, n - 1)], trailSmoothPts[0]);
+  if (tmpTangent.lengthSq() < 1e-12) tmpTangent.set(0, 0, -1);
+  tmpTangent.normalize();
+  tmpNormal.crossVectors(worldUp, tmpTangent);
+  if (tmpNormal.lengthSq() < 1e-12) tmpNormal.set(1, 0, 0);
+  tmpNormal.normalize();
+  tmpBinormal.crossVectors(tmpTangent, tmpNormal).normalize();
+
+  let v = 0;
+  for (let i = 0; i < n; i += 1) {
+    const p = trailSmoothPts[i];
+    if (i < n - 1) {
+      tmpTangent.subVectors(trailSmoothPts[i + 1], p);
+      if (tmpTangent.lengthSq() > 1e-12) tmpTangent.normalize();
+    }
+    tmpNormal.crossVectors(worldUp, tmpTangent);
+    if (tmpNormal.lengthSq() < 1e-12) tmpNormal.crossVectors(tmpFwd.set(1, 0, 0), tmpTangent);
+    if (tmpNormal.lengthSq() < 1e-12) tmpNormal.set(0, 0, 1);
+    tmpNormal.normalize();
+    tmpBinormal.crossVectors(tmpTangent, tmpNormal).normalize();
+
+    const u = n === 1 ? 1 : i / (n - 1);
+    const width = CONFIG.trailWidthMin + (CONFIG.trailWidthMax - CONFIG.trailWidthMin) * u;
+    const alpha = CONFIG.trailAlphaMin + (CONFIG.trailAlphaMax - CONFIG.trailAlphaMin) * u;
+    const dev = perpDistance(p, state.idealA, state.idealB);
+    colorForDeviation(dev, state.targetRadius, tmpColor);
+
+    for (let k = 0; k < radial; k += 1) {
+      const a = (k / radial) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      trailPosArr[v * 3] = p.x + (tmpNormal.x * ca + tmpBinormal.x * sa) * width;
+      trailPosArr[v * 3 + 1] = p.y + (tmpNormal.y * ca + tmpBinormal.y * sa) * width;
+      trailPosArr[v * 3 + 2] = p.z + (tmpNormal.z * ca + tmpBinormal.z * sa) * width;
+      trailColorArr[v * 3] = tmpColor.r;
+      trailColorArr[v * 3 + 1] = tmpColor.g;
+      trailColorArr[v * 3 + 2] = tmpColor.b;
+      trailAlphaArr[v] = alpha;
+      v += 1;
+    }
+  }
+
+  trailGeom.attributes.position.needsUpdate = true;
+  trailGeom.attributes.color.needsUpdate = true;
+  trailGeom.attributes.alpha.needsUpdate = true;
+  trailGeom.setDrawRange(0, Math.max(0, n - 1) * radial * 6);
+  trailMesh.visible = true;
 }
 
 function initScene() {
@@ -200,16 +440,7 @@ function initScene() {
   rayLine = new THREE.Line(rayGeom, new THREE.LineBasicMaterial({ color: 0x7ed0ff }));
   scene.add(rayLine);
 
-  trailPositions = new Float32Array(CONFIG.trailMaxPoints * 3);
-  const trailGeom = new THREE.BufferGeometry();
-  trailGeom.setAttribute("position", new THREE.BufferAttribute(trailPositions, 3));
-  trailGeom.setDrawRange(0, 0);
-  trailLine = new THREE.Line(
-    trailGeom,
-    new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.95 })
-  );
-  trailLine.visible = false;
-  scene.add(trailLine);
+  initTrailMesh();
 
   hudPlate = makeCanvasPlate(0.5, 0.12, 1024, 256);
   hudPlate.mesh.position.set(0, 0.28, 0);
@@ -360,41 +591,46 @@ function setTargetAppearance(activeIndex) {
 
 function clearTrail() {
   trailCount = 0;
-  trailLine.geometry.setDrawRange(0, 0);
-  trailLine.geometry.attributes.position.needsUpdate = true;
+  if (trailGeom) trailGeom.setDrawRange(0, 0);
+  if (trailMesh) trailMesh.visible = false;
 }
 
 function pushTrail(point) {
-  if (trailCount >= CONFIG.trailMaxPoints) return;
+  if (trailCount >= CONFIG.trailMaxPoints) {
+    trailRaw.copyWithin(0, 3);
+    trailCount -= 1;
+  }
   const i = trailCount * 3;
-  trailPositions[i] = point.x;
-  trailPositions[i + 1] = point.y;
-  trailPositions[i + 2] = point.z;
+  trailRaw[i] = point.x;
+  trailRaw[i + 1] = point.y;
+  trailRaw[i + 2] = point.z;
   trailCount += 1;
-  trailLine.geometry.setDrawRange(0, trailCount);
-  trailLine.geometry.attributes.position.needsUpdate = true;
+  rebuildTrailMesh();
+}
+
+function noteDeviation(point) {
+  const d = perpDistance(point, state.idealA, state.idealB);
+  if (d > state.maxDeviation) state.maxDeviation = d;
+  state.devSum += d;
+  state.devCount += 1;
+  return d;
 }
 
 function startPhase(phase) {
   state.phase = phase;
+  state.block = 1;
+  state.blocksTotal = blocksForPhase(phase);
   if (phase === "practice") {
-    state.block = 1;
-    state.blocksTotal = 1;
-    state.sequence = makeBlockSequence(false);
     state.trailEnabled = false;
+    if (!state.startedAt) state.startedAt = new Date().toISOString();
   } else if (phase === "acquisition") {
-    state.block = 1;
-    state.blocksTotal = CONFIG.acquisitionBlocks;
-    state.sequence = makeBlockSequence(true);
     state.trailEnabled = state.condition === "trail";
-  } else if (phase === "retention") {
-    state.block = 1;
-    state.blocksTotal = CONFIG.retentionBlocks;
-    state.sequence = makeBlockSequence(true);
+  } else {
     state.trailEnabled = false;
   }
+  state.sequence = makeLapSequence(widthIndexForBlock(phase, state.block));
   state.seqPos = 0;
-  trailLine.visible = state.trailEnabled;
+  if (trailMesh) trailMesh.visible = false;
   showHud();
   startTrial();
 }
@@ -409,8 +645,15 @@ function startTrial() {
   state.startPos.copy(cursor.position);
   state.lastCursor.copy(cursor.position);
   state.pathLength = 0;
+  state.maxDeviation = 0;
+  state.devSum = 0;
+  state.devCount = 0;
+  state.targetRadius = item.width / 2;
+  state.idealA.copy(state.startPos);
+  state.idealB.copy(targetWorld(item.targetIndex));
   state.startTime = performance.now();
   state.trialActive = true;
+  noteDeviation(cursor.position);
   if (state.trailEnabled) pushTrail(cursor.position);
   updateHud();
 }
@@ -430,6 +673,7 @@ function endTrial() {
   const mt = performance.now() - state.startTime;
   const straight = state.startPos.distanceTo(target);
   const pathEfficiency = state.pathLength > 1e-6 ? straight / state.pathLength : 0;
+  const meanDev = state.devCount > 0 ? state.devSum / state.devCount : 0;
 
   state.trials.push({
     participant_id: state.participantId,
@@ -457,6 +701,8 @@ function endTrial() {
     movement_time_ms: Math.round(mt),
     path_length: round(state.pathLength, 5),
     path_efficiency: round(pathEfficiency, 4),
+    max_deviation: round(state.maxDeviation, 5),
+    mean_deviation: round(meanDev, 5),
     timestamp: new Date().toISOString(),
   });
 
@@ -474,6 +720,7 @@ function endTrial() {
         "If you feel fine, press the trigger to continue. If you feel nauseous, take off the headset.",
         () => {
           state.block += 1;
+          state.sequence = makeLapSequence(widthIndexForBlock(state.phase, state.block));
           state.seqPos = 0;
           startTrial();
         }
@@ -481,7 +728,7 @@ function endTrial() {
     }
     return;
   }
-  window.setTimeout(startTrial, 250);
+  window.setTimeout(startTrial, DEV_MODE ? 40 : 250);
 }
 
 function afterPhaseComplete() {
@@ -489,8 +736,8 @@ function afterPhaseComplete() {
     offerVrContinue(
       "Practice done",
       state.condition === "trail"
-        ? "Follow the controller trail. Press the trigger for the practice blocks."
-        : "Now with no trail. Press the trigger for the practice blocks.",
+        ? "Follow the controller trail. Press the trigger for the training blocks."
+        : "Now with no trail. Press the trigger for the training blocks.",
       () => startPhase("acquisition")
     );
     return;
@@ -505,7 +752,10 @@ function afterPhaseComplete() {
         );
       });
     } else {
-      openTlx("retention", showDone);
+      openTlx("retention", () => {
+        state.sessionComplete = true;
+        showDone();
+      });
     }
   });
 }
@@ -536,10 +786,13 @@ function animate() {
   }
 
   if (state.trialActive) {
-    const cursorPos = cursor.position.clone();
+    const cursorPos = cursor.position;
     const step = cursorPos.distanceTo(state.lastCursor);
     if (step > 0) state.pathLength += step;
-    if (state.trailEnabled && step >= CONFIG.trailSampleM) pushTrail(cursorPos);
+    if (step >= CONFIG.trailSampleM) {
+      noteDeviation(cursorPos);
+      if (state.trailEnabled) pushTrail(cursorPos);
+    }
     state.lastCursor.copy(cursorPos);
   }
   renderer.render(scene, camera);
@@ -601,8 +854,8 @@ function openTlx(which, then) {
   hideHud();
   $("tlx-title").textContent =
     which === "acquisition"
-      ? "Workload: practice blocks"
-      : "Workload: retention test";
+      ? "Workload: after the training blocks"
+      : "Workload: after the retention test";
   $("nausea-check").value = "none";
   const host = $("tlx-scales");
   host.innerHTML = "";
@@ -620,6 +873,7 @@ function openTlx(which, then) {
     const nausea = $("nausea-check").value;
     state.nausea[which] = nausea;
     if (nausea === "stop") {
+      state.sessionComplete = false;
       showDone();
       return;
     }
@@ -645,6 +899,7 @@ function csvColumns() {
     "target_x", "target_y", "target_z", "width", "amplitude", "id_bits",
     "start_x", "start_y", "start_z", "end_x", "end_y", "end_z",
     "endpoint_error", "hit", "movement_time_ms", "path_length", "path_efficiency",
+    "max_deviation", "mean_deviation",
     "timestamp",
   ];
 }
@@ -664,6 +919,10 @@ function payload() {
     condition: state.condition,
     posture: state.posture,
     input_mode: state.inputMode,
+    app_version: APP_VERSION,
+    started_at: state.startedAt,
+    completed_at: new Date().toISOString(),
+    session_complete: state.sessionComplete,
     config: CONFIG,
     tlx: state.tlx,
     nausea: state.nausea,
@@ -685,6 +944,26 @@ function fileStem() {
   return `pointing_${state.participantId}_${state.condition}`;
 }
 
+function supabaseConfigured() {
+  return Boolean(
+    SUPABASE_URL &&
+    SUPABASE_ANON_KEY &&
+    !String(SUPABASE_URL).includes("YOUR_PROJECT") &&
+    String(SUPABASE_ANON_KEY) !== "YOUR_ANON_KEY" &&
+    String(SUPABASE_URL).startsWith("http")
+  );
+}
+
+function getSupabase() {
+  if (!supabaseConfigured()) return null;
+  if (!supabaseClient) {
+    supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return supabaseClient;
+}
+
 async function ingestToLaptop() {
   const status = $("ingest-status");
   status.className = "muted";
@@ -702,7 +981,60 @@ async function ingestToLaptop() {
     return true;
   } catch (err) {
     status.className = "err";
-    status.textContent = `Could not send (${err.message}). Use Download CSV/JSON and copy the files from the Quest.`;
+    status.textContent = `Could not send (${err.message}). Use Download CSV or JSON and copy the files from the Quest.`;
+    return false;
+  }
+}
+
+function isSessionComplete() {
+  if (!state.sessionComplete) return false;
+  if (!state.tlx.acquisition || !state.tlx.retention) return false;
+  const n = state.trials.length;
+  return n === expectedTrialCount();
+}
+
+async function saveToSupabase() {
+  const status = $("cloud-status");
+  const btn = $("btn-cloud");
+  status.className = "muted";
+  if (!isSessionComplete()) {
+    status.className = "err";
+    status.textContent = "This session is not complete, so it was not sent to the cloud. Download CSV or JSON as a backup.";
+    btn.classList.add("hidden");
+    return false;
+  }
+  if (!getSupabase()) {
+    status.className = "err";
+    status.textContent = "Cloud save is not set up. Copy config.example.js to config.js and add the project URL and anon key.";
+    btn.classList.add("hidden");
+    return false;
+  }
+  btn.classList.remove("hidden");
+  btn.disabled = true;
+  status.textContent = "Saving the session to the cloud database…";
+  try {
+    const { error } = await getSupabase().from("sessions").insert({
+      participant_code: state.participantId,
+      group: state.condition,
+      posture: state.posture,
+      started_at: state.startedAt,
+      completed_at: new Date().toISOString(),
+      tlx: state.tlx,
+      nausea: state.nausea,
+      app_version: APP_VERSION,
+      trials: state.trials,
+    });
+    if (error) throw error;
+    status.className = "ok";
+    status.textContent = "Saved to the cloud database.";
+    btn.disabled = false;
+    btn.classList.add("hidden");
+    return true;
+  } catch (err) {
+    status.className = "err";
+    status.textContent = `Could not save to the cloud database (${err.message}). Download CSV or JSON as a backup.`;
+    btn.disabled = false;
+    btn.classList.remove("hidden");
     return false;
   }
 }
@@ -711,17 +1043,16 @@ function showDone() {
   hideHud();
   const n = state.trials.length;
   const hits = state.trials.filter((t) => t.hit).length;
-  $("done-summary").textContent = `${n} trials, ${hits} hits. Condition: ${state.condition}. Posture: ${state.posture}.`;
+  const group = GROUP_LABEL[state.condition] || state.condition;
+  $("done-summary").textContent = `${n} trials, ${hits} hits. Condition: ${group}. Posture: ${state.posture}.`;
   $("btn-csv").onclick = () => download(`${fileStem()}.csv`, toCsv(), "text/csv");
   $("btn-json").onclick = () =>
     download(`${fileStem()}.json`, JSON.stringify(payload(), null, 2), "application/json");
   $("btn-ingest").onclick = () => ingestToLaptop();
+  $("btn-cloud").onclick = () => saveToSupabase();
   showPanel("view-done");
   ingestToLaptop();
-}
-
-function xrSupported() {
-  return Boolean(navigator.xr && navigator.xr.isSessionSupported);
+  saveToSupabase();
 }
 
 async function startXrSession() {
@@ -742,7 +1073,8 @@ function prepareXrPhase(phase) {
   state.pendingPhase = phase;
   hidePanel();
   updateEnterVrButton();
-  if (DEV_MODE && !navigator.xr) {
+  if (DEV_MODE && !renderer.xr.isPresenting) {
+    state.pendingPhase = null;
     startPhase(phase);
   }
 }
@@ -753,9 +1085,9 @@ function updateEnterVrButton() {
   const presenting = renderer && renderer.xr.isPresenting;
   const panelOpen = !$("panel").classList.contains("hidden");
   const waitingToEnter = Boolean(state.pendingPhase) && !presenting;
-  const show = waitingToEnter || (!panelOpen && !presenting && state.phase !== "setup");
+  const show = !DEV_MODE && (waitingToEnter || (!panelOpen && !presenting && state.phase !== "setup"));
   btn.classList.toggle("hidden", !show || presenting);
-  hint.classList.toggle("hidden", presenting || panelOpen);
+  hint.classList.toggle("hidden", presenting || panelOpen || DEV_MODE);
 }
 
 function wireUi() {
@@ -794,6 +1126,16 @@ function boot() {
   if (DEV_MODE) {
     $("dev-banner").classList.remove("hidden");
     state.inputMode = "dev-desktop";
+    window.__study = {
+      state,
+      CONFIG,
+      GROUP_LABEL,
+      endTrial,
+      onSelect,
+      startPhase,
+      trailVisible: () => Boolean(trailMesh && trailMesh.visible),
+      trailPointCount: () => trailCount,
+    };
   }
   initScene();
   layoutTargets(CONFIG.widths[1]);
